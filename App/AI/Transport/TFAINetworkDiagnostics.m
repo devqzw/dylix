@@ -16,3 +16,9 @@ NSDictionary *TFAINetworkFailureDetails(NSError *error,NSURLRequest *request,NSU
  }
  out[@"errorChain"]=chain;return out;
 }
+// The underlying error chain is for diagnostics only; iOS reports "请求超时" in English.
+NSError *TFAINetworkChineseError(NSError *error){
+ if(error.code!=NSURLErrorTimedOut||error.domain!=NSURLErrorDomain)return error;
+ NSMutableDictionary *user=[error.userInfo mutableCopy]?:[NSMutableDictionary new];user[NSLocalizedDescriptionKey]=@"请求超时";
+ return [NSError errorWithDomain:error.domain code:error.code userInfo:user];
+}

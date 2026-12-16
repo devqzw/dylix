@@ -12,6 +12,7 @@
 #import "../Agent/TFAIBuildQueue.h"
 #import "../Agent/TFAIAgentContext.h"
 #import "../Agent/TFAIMCP.h"
+#import "../Transport/TFAIStreamActivity.h"
 #import "../Agent/TFAIReadOnlyBrowser.h"
 #import "../Actions/TFAIAppActions.h"
 #import "../Tools/TFAIAppControls.h"
@@ -113,6 +114,7 @@ static NSUInteger PendingContextPrefix(NSString *text){NSUInteger pending=0;for(
 @property NSDictionary *pendingFlexImage;
 @property NSString *pendingFlexCaptureID, *currentFlexCaptureID;
 @property BOOL flexUploadConfirmed;
+@property BOOL finishing;
 @end
 @implementation TFProjectAIRuntime
 - (instancetype)init { if((self=[super init])){_completedCalls=[NSMutableSet new];[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(background) name:UIApplicationDidEnterBackgroundNotification object:nil];}return self; }
@@ -140,6 +142,7 @@ static NSUInteger PendingContextPrefix(NSString *text){NSUInteger pending=0;for(
  dispatch_resume(self.replyWatchdog);}
 - (void)finish:(NSString *)state message:(NSString *)message {
  [self stopReplyWatchdog];
+ if(self.finishing)return;self.finishing=YES;@try{
  if(!self.running)return;
  NSString *capture=self.pendingFlexCaptureID?:self.currentFlexCaptureID;
  if(capture.length&&![state isEqual:@"completed"])[self emit:@{@"type":@"flex_capture_status",@"captureID":capture,@"stage":[state isEqual:@"stopped"]?@"cancelled":@"failed"}];
@@ -155,7 +158,8 @@ static NSUInteger PendingContextPrefix(NSString *text){NSUInteger pending=0;for(
  self.agentDiagnostics[@"terminalState"]=state?:@"unknown";self.agentDiagnostics[@"completedAfterRecovery"]=@([state isEqual:@"completed"]&&self.recoveryCount>0);
  [self drainQueuedUsers];[self emit:@{@"type":@"agent_diagnostics",@"statistics":[self diagnostics]}];[self checkpoint:YES];
  if(message.length)[self emit:@{@"type":@"status",@"message":message}];
- [self drainChildResults];[self emit:@{@"type":@"done",@"state":state,@"message":message?:@"",@"messages":[self publicMessages],@"backgroundResumable":@(self.backgroundInterrupted&&[state isEqual:@"interrupted"])}];TFAIBackgroundEnd(self.backgroundToken,[state isEqual:@"completed"]);self.backgroundToken=nil;
+ [self drainChildResults];[self emit:@{@"type":@"done",@"state":state,@"message":message?:@"",@"messages":[self publicMessages],@"backgroundResumable":@(self.backgroundInterrupted&&[state isEqual:@"interrupted"]),@"connectionID":self.connection[@"id"]?:@""}];TFAIBackgroundEnd(self.backgroundToken,[state isEqual:@"completed"]);self.backgroundToken=nil;
+ }@finally{self.finishing=NO;}
 }
 - (void)fail:(NSString *)message { [self emit:@{@"type":@"error",@"message":message?:@"请求失败"}];[self finish:@"interrupted" message:message?:@"请求失败"]; }
 - (void)activateSession:(NSString *)sessionID {self.loadedToolNames=nil;if(self.running)[self stop];[self revokePermission:@"会话已切换，已恢复逐次批准"];self.sessionID=sessionID;[TFAIISHRuntime.shared configureProject:self.root session:sessionID];self.policy=[[TFAIRuntimePolicy alloc] initWithRoot:self.root projectID:(self.workspaceToolID?:self.projectID) sessionID:sessionID];self.toolbox=[[TFAIToolbox alloc] initWithRoot:self.root projectID:(self.workspaceToolID?:self.projectID) sessionID:sessionID];self.toolbox.bridge=self.bridge;}
@@ -221,7 +225,7 @@ if([context[@"binaryIDs"] count])[schemas addObjectsFromArray:TFAIBinarySchemas(
 }
 - (void)send:(NSArray<NSDictionary *> *)messages session:(NSString *)sessionID {
  if(self.running){[self emit:@{@"type":@"error",@"message":@"请等待当前任务或先停止。"}];return;}
- self.loadedToolNames=nil;self.pendingFlexImage=nil;self.pendingFlexCaptureID=nil;self.currentFlexCaptureID=nil;
+ self.finishing=NO;self.loadedToolNames=nil;self.pendingFlexImage=nil;self.pendingFlexCaptureID=nil;self.currentFlexCaptureID=nil;
  self.recoveryAttempted=NO;self.recoveryNeeded=NO;self.recoveryCount=0;self.recoveryRecoveredCount=0;self.lastRecoveryRound=0;self.agentDiagnostics=[NSMutableDictionary new];self.lastProjectedMessages=nil;if(!self.sessionProjection||![self.sessionID isEqual:sessionID])self.sessionProjection=[TFAIContextSessionProjection new];self.requestTranscriptCount=0;self.observationPaths=[NSMutableDictionary new];self.outcomePaths=[NSMutableDictionary new];self.readCoverage=[NSMutableDictionary new];self.readCoverageOrder=[NSMutableArray new];self.repeatWindow=[NSMutableArray new];self.outcomeObservations=[NSMutableDictionary new];self.outcomeOrder=[NSMutableArray new];self.guardCalls=0;self.queuedUsers=[NSMutableArray new];self.observations=[NSMutableDictionary new];self.observationOrder=[NSMutableArray new];self.progressEvidence=[NSMutableArray new];self.stagnantCalls=0;self.loopWarningSent=NO;self.backgroundInterrupted=NO;self.enteredBackground=NO;[self touchProgress];self.running=YES;self.generation++;self.rounds=0;self.toolCount=0;self.receivedBytes=0;self.started=NSProcessInfo.processInfo.systemUptime;self.checkpointRunID=NSUUID.UUID.UUIDString;self.checkpointSequence=0;self.checkpointTime=0;self.checkpointState=nil;self.activeToolRecords=[NSMutableDictionary new];self.recoveryReadOnly=[messages.lastObject[@"localRecovery"] boolValue];self.compactedHistoryPrefix=@[];[self startReplyWatchdog];
  self.attachmentReferences=[NSMutableDictionary new];for(NSDictionary *m in messages)if([m[@"role"] isEqual:@"user"]&&[m[@"localAttachmentReferences"] isKindOfClass:NSDictionary.class])[self.attachmentReferences addEntriesFromDictionary:m[@"localAttachmentReferences"]];for(NSDictionary *grant in TFAIDirectoryRegistry.entries)if([grant[@"available"] boolValue])self.attachmentReferences[[@"mount:" stringByAppendingString:grant[@"directoryGrant"]]]=grant;self.messages=[NSMutableArray new];if(![self.sessionID isEqual:sessionID])[self revokePermission:@"会话已切换，已恢复逐次批准"];self.sessionID=sessionID;[TFAIISHRuntime.shared configureProject:self.root session:sessionID];self.response=nil;if(!self.policy)self.policy=[[TFAIRuntimePolicy alloc] initWithRoot:self.root projectID:(self.workspaceToolID?:self.projectID) sessionID:sessionID];
  self.connection=[self.nextConnection copy]?:[TFAIConnections effectiveForProject:self.projectID];self.requestMode=self.recoveryReadOnly?@"ask":(self.interactionMode?:@"develop");self.toolStarts=[NSMutableDictionary new];
@@ -380,7 +384,7 @@ if([context[@"binaryIDs"] count])[schemas addObjectsFromArray:TFAIBinarySchemas(
   else if([type isEqual:@"tool_call"]){BOOL registered=NO;for(NSDictionary *schema in s.advertisedSchemas)if([schema[@"name"] isEqual:event[@"name"]])registered=YES;if(!registered){[s fail:s.root.length?@"当前为问答模式，此项目操作未执行。请切换开发模式后重新提出请求。":@"此工具尚未注册。开发任务可先创建、克隆或选择项目，再使用返回的项目工具。"];return;}if(!TFAIToolsAllowed(s.connection)){[s fail:@"当前连接已关闭工具调用，模型返回的操作未执行。"];return;}if(![event[@"id"] isKindOfClass:NSString.class]||![event[@"name"] isKindOfClass:NSString.class]||![event[@"arguments"] isKindOfClass:NSDictionary.class]){[s fail:@"模型工具请求格式不完整，未执行。"];return;}for(NSDictionary *c in s.calls)if([c[@"id"] isEqual:event[@"id"]]){if(![c[@"arguments"] isEqual:event[@"arguments"]]||![c[@"name"] isEqual:event[@"name"]])[s fail:@"重复工具 ID 的参数发生变化，已停止。 "];return;}[s.calls addObject:@{@"id":event[@"id"],@"name":event[@"name"],@"arguments":event[@"arguments"]}];[s emit:event];}
   else if([type isEqual:@"provider_items"]){s.providerMetadata[@"provider_items"]=event[@"items"]?:@[];for(NSString *key in @[@"providerProtocol",@"providerModel",@"providerConnectionID"])if(event[key])s.providerMetadata[key]=event[key];}
   else if([type isEqual:@"done"]){s.currentFlexCaptureID=nil;if(s.pendingResponseText.length&&!s.contextArtifactDetected){[s emit:@{@"type":@"text",@"text":[s.pendingResponseText copy]}];[s.pendingResponseText setString:@""];}[[TFAIUsageStore shared] finish:s.usageRequestID status:@"completed"];s.usageRequestID=nil;TFAIBackgroundUpdate(s.backgroundToken,@{@"type":@"model_completed"});if(!s.calls.count&&![[s.response stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] length]){[s fail:@"服务端结束了本次响应，但没有返回正文或工具调用。已保留此前结果，请检查连接后继续。"];return;}NSString *finalText=s.contextArtifactDetected?(s.calls.count?@"":ContextArtifactFallback()):[s.response copy];NSMutableDictionary *m=[@{@"role":@"assistant",@"content":finalText,@"messageID":s.responseMessageID,@"timestamp":s.responseTimestamp} mutableCopy];[m addEntriesFromDictionary:s.providerMetadata];if(s.calls.count)m[@"tool_calls"]=[s.calls copy];[s.messages addObject:m];s.response=nil;if(s.calls.count)[s runCall:0];else if(s.queuedUsers.count)[s nextRound];else[s finish:@"completed" message:nil];}
-  else if([type isEqual:@"error"]){if(s.enteredBackground)s.backgroundInterrupted=YES;TFAIBackgroundUpdate(s.backgroundToken,@{@"type":@"transport_error",@"code":event[@"code"]?:@0});[s fail:event[@"message"]?:@"模型请求失败"];}
+  else if([type isEqual:@"error"]){if([event[@"message"] isEqual:TFAIStreamTimeoutPing]){[s emit:@{@"type":@"error",@"message":event[@"message"],@"transient":@YES,@"connectionID":s.connection[@"id"]?:@""}];[s finish:@"interrupted" message:event[@"message"]];return;}if(s.enteredBackground)s.backgroundInterrupted=YES;TFAIBackgroundUpdate(s.backgroundToken,@{@"type":@"transport_error",@"code":event[@"code"]?:@0});[s fail:event[@"message"]?:@"模型请求失败"];}
   else [s emit:event];
  }];
 }

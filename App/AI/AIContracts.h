@@ -21,6 +21,8 @@ typedef void (^TFAIResult)(NSDictionary * _Nullable result, NSError * _Nullable 
 + (nullable NSDictionary *)customHeaders:(NSString *)identifier error:(NSError **)error;
 + (nullable NSDictionary *)effectiveForProject:(nullable NSString *)projectID;
 + (void)setConnection:(nullable NSString *)identifier project:(nullable NSString *)projectID;
++ (void)setRouteNote:(NSString *)note id:(NSString *)identifier;
++ (nullable NSString *)routeNote:(NSString *)identifier;
 @end
 @interface TFAITransport : NSObject
 - (void)send:(NSArray<NSDictionary *> *)messages connection:(NSDictionary *)connection tools:(NSArray<NSDictionary *> *)tools event:(TFAIEvent)event;
