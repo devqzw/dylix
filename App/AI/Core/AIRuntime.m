@@ -416,7 +416,11 @@ if([context[@"binaryIDs"] count])[schemas addObjectsFromArray:TFAIBinarySchemas(
  if([@[@"flex_live_read",@"flex_sensitive_read",@"flex_control"] containsObject:call[@"name"]]){
   NSDictionary *args=call[@"arguments"];NSString *operation=args[@"operation"];NSMutableDictionary *wire=[args mutableCopy];[wire removeObjectForKey:@"operation"];
   BOOL needsApproval=![call[@"name"] isEqual:@"flex_live_read"];
-  void (^perform)(void)=^{if(!weak.running||weak.generation!=token)return;NSError *gate=nil;if(![weak preflightCall:call error:&gate]){[weak recordCall:call result:nil error:gate index:index];return;}weak.toolStarts[identifier]=@(NSProcessInfo.processInfo.systemUptime);[weak emit:@{@"type":@"tool_started",@"id":identifier,@"name":call[@"name"],@"arguments":args}];[DXFlexBridge.shared enqueueForSession:weak.sessionID operation:operation arguments:wire completion:^(NSDictionary *result,NSError *failure){if(!weak.running||weak.generation!=token)return;[weak.completedCalls addObject:identifier];[weak recordCall:call result:result error:failure index:index];}];};
+  void (^perform)(void)=^{if(!weak.running||weak.generation!=token)return;NSError *gate=nil;if(![weak preflightCall:call error:&gate]){[weak recordCall:call result:nil error:gate index:index];return;}weak.toolStarts[identifier]=@(NSProcessInfo.processInfo.systemUptime);[weak emit:@{@"type":@"tool_started",@"id":identifier,@"name":call[@"name"],@"arguments":args}];
+   // A timed-out FLEX command is final: gesture/capture/idempotent reads can be asked again,
+   // but controls that may have changed device state report an unknown outcome instead.
+   void (^queued)(void)=^{DXFlexBridge *bridge=DXFlexBridge.shared;[bridge enqueueForSession:weak.sessionID operation:operation arguments:wire completion:^(NSDictionary *result,NSError *failure){if(!weak.running||weak.generation!=token)return;[weak.completedCalls addObject:identifier];if(failure&&!result&&[failure.localizedDescription containsString:@"已过期"]){[weak recordCall:call result:@{@"state":@"outcomeUnknown",@"advice":[NSString stringWithFormat:@"FLEX 未在期限内回复「%@」；无法确认设备上是否已生效，重试前先查看现场。",operation]} error:nil index:index];return;}[weak recordCall:call result:result error:failure index:index];}];};
+   queued();};
   if(!needsApproval){perform();return;}
   if(!self.approval){[self recordCall:call result:nil error:AIError(@"FLEX 此项操作需要用户逐次确认") index:index];return;}
   NSDictionary *plan=@{@"id":NSUUID.UUID.UUIDString,@"request":call,@"summary":[NSString stringWithFormat:@"在 FLEX 目标 App 执行 %@：%@",operation,wire],@"edits":@[]};__block BOOL answered=NO;[self emit:@{@"type":@"waiting_approval"}];self.approval(plan,^(BOOL approved,NSArray *selected){if(answered)return;answered=YES;if(!weak.running||weak.generation!=token)return;if(approved)perform();else[weak recordCall:call result:nil error:AIError(@"用户拒绝 FLEX 操作") index:index];});return;
@@ -610,8 +614,8 @@ if([context[@"binaryIDs"] count])[schemas addObjectsFromArray:TFAIBinarySchemas(
  if(!self.agentDiagnostics)self.agentDiagnostics=[NSMutableDictionary new];NSMutableDictionary *counts=[self.agentDiagnostics[@"toolCounts"] mutableCopy]?:[NSMutableDictionary new];NSString *tool=call[@"name"]?:@"unknown";counts[tool]=@([counts[tool] unsignedIntegerValue]+1);self.agentDiagnostics[@"toolCounts"]=counts;
  if([tool isEqual:@"read_context"]){NSString *ref=call[@"arguments"][@"ref"];NSString *target=@"unknown";for(NSDictionary *m in self.messages)for(NSDictionary *c in m[@"tool_calls"])if([ref isEqual:[@"result:" stringByAppendingString:c[@"id"]?:@""]])target=c[@"name"]?:@"unknown";NSMutableDictionary *targets=[self.agentDiagnostics[@"historyTargetTools"] mutableCopy]?:[NSMutableDictionary new];targets[target]=@([targets[target] unsignedIntegerValue]+1);self.agentDiagnostics[@"historyTargetTools"]=targets;}
  if([value[@"already_visible"] boolValue]){self.recoveryNeeded=YES;self.agentDiagnostics[@"visibleReuses"]=@([self.agentDiagnostics[@"visibleReuses"] unsignedIntegerValue]+1);}
- [self observeCall:call value:value count:YES];
- if(self.stagnantCalls>=12&&self.guardCalls>=4){[self finish:@"paused" message:@"最近多次工具调用在重复读取已有证据，已暂停以避免继续消耗额度。已有结果保留；请补充具体修正或处理审批阻碍，单纯“继续”不会清空重复记录。"];return;}
+ [self observeCall:call value:value count:!RunProgressPolling(call,value)];
+ if(self.stagnantCalls>=16&&self.guardCalls>=4){[self finish:@"paused" message:@"最近 40 次工具调用里多次重复读取同一份已有证据，为避免空转暂停。已保留全部结果；请补充具体修正，或先做下一步真正的工作（修改、构建、验证），单纯读同一处不会推进。"];return;}
   if(RunProgressApplied(call,value)&&self.recoveryAttempted){self.recoveryRecoveredCount++;self.recoveryAttempted=NO;}
  [self emit:@{@"type":@"agent_diagnostics",@"statistics":[self diagnostics]}];
  if(!error&&RunProgressMilestone(call,value)){
