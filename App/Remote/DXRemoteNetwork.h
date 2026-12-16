@@ -2,12 +2,16 @@
 #import <arpa/inet.h>
 
 static inline BOOL DXRemoteIPv4(NSString *text,uint32_t *value){struct in_addr a;if(![text isKindOfClass:NSString.class]||inet_pton(AF_INET,text.UTF8String,&a)!=1)return NO;if(value)*value=ntohl(a.s_addr);return YES;}
+static inline uint32_t DXRemoteIPv4Value(NSString *text){uint32_t v=0;return DXRemoteIPv4(text,&v)?v:0;}
 // Unsupported values from experimental builds fall back to the original LAN mode.
 static inline NSString *DXRemoteSelectedMode(NSString *stored){return [stored isEqual:@"local"]?@"local":@"wifi";}
 static inline BOOL DXRemotePrivateIPv4(NSString *text){uint32_t v=0;return DXRemoteIPv4(text,&v)&&((v>>24)==10||(v>>20)==0xac1||(v>>16)==0xc0a8||(v>>16)==0xa9fe);}
 static inline BOOL DXRemoteInterfaceAllowed(NSString *address,NSString *name,BOOL up,NSString *mode){
- if(!up)return NO;
- return [name isEqual:@"en0"]&&DXRemotePrivateIPv4(address);
+ if(!up||!DXRemotePrivateIPv4(address))return NO;
+ if([name isEqual:@"en0"])return YES;
+ // Personal Hotspot: the iPhone shares its cellular link on bridge100 (172.20.10.x).
+ if([name isEqual:@"bridge100"])return (DXRemoteIPv4Value(address)>>20)==0xac1;
+ return NO;
 }
 static inline BOOL DXRemotePeerAllowed(NSString *peer,NSString *bound){
  uint32_t p=0,b=0;if(!DXRemoteIPv4(peer,&p)||!DXRemoteIPv4(bound,&b))return NO;

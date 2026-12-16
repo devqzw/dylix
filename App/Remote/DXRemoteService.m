@@ -152,7 +152,7 @@ static NSDictionary *Error(NSInteger status,NSString *code,NSString *message){re
  if([NSProcessInfo.processInfo.arguments containsObject:@"--remote-test"])address=@"127.0.0.1";
 #endif
  dispatch_async(self.queue,^{if([@[@"running",@"starting"] containsObject:self.state])return;
-  self.failure=nil;if(!address){self.state=@"failed";self.failure=@"请连接提供私有 IPv4 的 Wi-Fi，或切换到仅本机模式";[self publish];return;}
+  self.failure=nil;if(!address){self.state=@"failed";self.failure=@"设备还没有局域网私有地址：请连接 Wi-Fi，或在「设置 › 个人热点」打开共享（电脑连本机热点，地址为 172.20.10.x），也可切换到仅本机模式";[self publish];return;}
   self.address=address;NSError *error=nil;self.wantsHTTP=YES;self.state=@"starting";NSString *fixed=DXRemoteGetSecret(self.fixedAccount);if(fixed.length)[self.access setFixedCode:fixed error:nil];else[self.access rotateCode];
   if(![self.server startAddress:address port:self.port error:&error]){self.state=@"failed";self.failure=error.localizedDescription;[self.access resetEphemeral];}[self publish];
  });
@@ -175,7 +175,7 @@ static NSDictionary *Error(NSInteger status,NSString *code,NSString *message){re
 #if TARGET_OS_SIMULATOR
  if([NSProcessInfo.processInfo.arguments containsObject:@"--remote-test"])address=@"127.0.0.1";
 #endif
- dispatch_async(self.queue,^{if(!root||!address){self.davError=@"请选择存在的内部项目；局域网模式需连接 Wi-Fi，本机模式无需 Wi-Fi";[self publish];return;}[self.davServer stop];self.address=address;self.davProject=project;self.davRoot=root;self.davReadOnly=readOnly;self.davError=nil;
+ dispatch_async(self.queue,^{if(!root||!address){self.davError=@"请选择存在的内部项目；局域网模式需要 Wi-Fi 或打开的「个人热点」，本机模式不需要";[self publish];return;}[self.davServer stop];self.address=address;self.davProject=project;self.davRoot=root;self.davReadOnly=readOnly;self.davError=nil;
  NSError *error=nil;if(self.davCredential[@"id"])[self.access revoke:self.davCredential[@"id"] error:nil];self.wantsDAV=YES;self.davCredential=[self.access issueDAV:project readOnly:readOnly error:&error];if(!self.davCredential){self.davState=@"failed";self.davError=error.localizedDescription?:@"生成 WebDAV 授权失败";[self publish];return;}
  self.davState=@"starting";if(![self.davServer startAddress:address port:self.davPort error:&error]){self.davState=@"failed";self.davError=error.localizedDescription;}[self publish];});
 }
