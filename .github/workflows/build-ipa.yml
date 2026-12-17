@@ -152,6 +152,7 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
           IPA: ${{ steps.package.outputs.ipa }}
           DIGEST: ${{ steps.package.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           # 1.1.5.10 carries into 1.1.6: only a completed rollover becomes the next
           # stable version; the first nine packs stay pre-releases.
