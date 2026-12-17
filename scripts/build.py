@@ -31,7 +31,7 @@ build_number = args.build_number or '284'
 if not build_number.isdigit() or len(build_number) > 10:
     parser.error('--build-number 必须是 1-10 位数字')
 strip_build_suffix = bool(args.prerelease)
-version = args.version or ('1.1.4' if strip_build_suffix else '1.1.4.%s' % build_number.lstrip('0'))
+version = args.version or ('1.1.13' if strip_build_suffix else '1.1.13.%s' % build_number.lstrip('0'))
 if strip_build_suffix and not args.version:
     parser.error('--prerelease 需要同时指定 --version')
 parts = version.split('.')
