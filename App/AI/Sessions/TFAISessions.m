@@ -50,12 +50,13 @@ static NSMutableDictionary *Normalize(id obj,NSString *scope){
  NSMutableDictionary *record=[obj mutableCopy];record[@"schemaVersion"]=@2;record[@"storageProjectID"]=scope;
  if(![record[@"title"] isKindOfClass:NSString.class])record[@"title"]=@"会话";
  if(![record[@"updatedAt"] isKindOfClass:NSNumber.class])record[@"updatedAt"]=@0;
+ if(![record[@"compactOff"] isKindOfClass:NSString.class])[record removeObjectForKey:@"compactOff"];
  for(NSString *key in @[@"grants",@"approval",@"apiKey",@"secret",@"Authorization"])[record removeObjectForKey:key];
  if(!TFAISessionHasLiveRun(scope,record[@"id"])&&[@[@"streaming",@"waitingApproval",@"running"] containsObject:record[@"state"]]){NSDictionary *checkpoint=[record[@"runtimeCheckpoint"] isKindOfClass:NSDictionary.class]?record[@"runtimeCheckpoint"]:nil;if([checkpoint[@"messages"] isKindOfClass:NSArray.class])record[@"messages"]=TFAIRecoveryTranscript(checkpoint[@"messages"]);NSMutableArray *records=[NSMutableArray new];for(NSDictionary *item in record[@"processRecords"]){NSMutableDictionary *row=[item mutableCopy];if([@[@"requested",@"running",@"waitingApproval",@"approved"] containsObject:row[@"status"]]){row[@"status"]=@"interrupted";row[@"summary"]=@"中断时未收到完成记录 · 结果待核对";if(!row[@"duration"]&&row[@"startedAt"])row[@"duration"]=@(MAX(0,[checkpoint[@"savedAt"] doubleValue]-[row[@"startedAt"] doubleValue]));}[records addObject:row];}if(record[@"processRecords"])record[@"processRecords"]=records;record[@"recoveryAvailable"]=@YES;record[@"state"]=@"interrupted";record[@"notice"]=@"上次处理已中断，已恢复保存的记录。菜单中可继续分析；未完成工具的结果需先核对，不自动重复执行。";}
  return record;
 }
 static NSDictionary *MakeSummary(NSDictionary *record,NSString *scope){
- NSMutableDictionary *summary=[NSMutableDictionary new];for(NSString *key in @[@"id",@"title",@"updatedAt",@"createdAt",@"pinned",@"projectName",@"projectRoot",@"associatedProjectID",@"workspaceID",@"state",@"mode"]){id v=record[key];if(v)summary[key]=v;}
+ NSMutableDictionary *summary=[NSMutableDictionary new];for(NSString *key in @[@"id",@"title",@"updatedAt",@"createdAt",@"pinned",@"projectName",@"projectRoot",@"associatedProjectID",@"workspaceID",@"state",@"mode",@"compactOff"]){id v=record[key];if(v)summary[key]=v;}
  if([summary[@"title"] hasSuffix:@" · 编辑前"]){NSString *title=summary[@"title"];summary[@"title"]=[@"[编辑前备份] " stringByAppendingString:[title substringToIndex:title.length-6]];}
  summary[@"storageProjectID"]=scope;summary[@"schemaVersion"]=@2;summary[@"messageCount"]=@([record[@"messages"] count]);
  NSString *preview=@"尚未发送消息";for(NSDictionary *m in [record[@"messages"] reverseObjectEnumerator])if([m isKindOfClass:NSDictionary.class]&&[@[@"assistant",@"user"] containsObject:m[@"role"]]&&[m[@"content"] isKindOfClass:NSString.class]&&[m[@"content"] length]){preview=m[@"content"];NSRange context=[preview rangeOfString:@"<project_context>"];if(context.location!=NSNotFound)preview=[preview substringToIndex:context.location];break;}
@@ -85,7 +86,7 @@ static NSArray *Sorted(NSArray *items){return [items sortedArrayUsingComparator:
  @synchronized(self){
  NSString *storedScope=session[@"storageProjectID"];
  if(storedScope.length&&![storedScope isEqual:projectID]){if(error)*error=AIStoreError(@"会话存储位置与原记录不一致，请从会话列表重新打开；原记录已保留");return NO;}
- NSString *path=SessionPath(projectID,session[@"id"]);if(!path||![session[@"messages"] isKindOfClass:NSArray.class]){if(error)*error=AIStoreError(@"会话标识或消息格式有误");return NO;}
+ NSString *path=SessionPath(projectID,session[@"id"]);if(!path||![session[@"messages"] isKindOfClass:NSArray.class]||![session[@"compactOff"] isKindOfClass:NSString.class]){if(error)*error=AIStoreError(@"会话标识或消息格式有误");return NO;}
  if([NSFileManager.defaultManager fileExistsAtPath:Tombstone(projectID,session[@"id"])]){if(error)*error=AIStoreError(@"会话已删除，请创建新会话；旧回调不会恢复删除记录");return NO;}
  NSMutableDictionary *safe=[session mutableCopy];NSDictionary *existing=ReadJSON(path);if([existing isKindOfClass:NSDictionary.class]&&[existing[@"metadataRevision"] unsignedLongLongValue]>[safe[@"metadataRevision"] unsignedLongLongValue]){for(NSString *key in @[@"title",@"pinned",@"projectName",@"projectRoot",@"associatedProjectID",@"workspaceID",@"metadataRevision"]){if(existing[key])safe[key]=existing[key];else[safe removeObjectForKey:key];}}
  // Remote turns own the transcript, not the native composer's unsent user input.
