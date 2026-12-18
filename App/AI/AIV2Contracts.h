@@ -33,5 +33,7 @@ NS_ASSUME_NONNULL_END
 
 @class UIViewController;
 FOUNDATION_EXPORT void TFAISetSessionOpener(UIViewController * _Nonnull controller,void(^ _Nonnull open)(NSDictionary * _Nonnull record));
+// A session shown by an open chat was removed from storage; the chat must not keep writing to it.
+FOUNDATION_EXPORT void TFAIChatSessionRemoved(NSDictionary * _Nonnull record);
 
 FOUNDATION_EXPORT void TFAIRebindRuntimeWorkspace(id<TFAIRuntime> _Nonnull runtime, NSString * _Nonnull root);

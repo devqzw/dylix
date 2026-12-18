@@ -451,6 +451,7 @@ static NSMutableArray *AIPrepareDisplayRows(NSArray *snapshot){NSMutableArray *p
 @property CGFloat viewportBottomSpace;
 - (void)addContextText:(NSString *)text title:(NSString *)title;
 - (void)loadSession:(NSDictionary *)session;
+- (void)removeDeletedSession:(NSDictionary *)record;
 @property(nonatomic,strong) NSLayoutConstraint *composerBottomConstraint;
 @property(nonatomic,copy) NSString *pendingChatControl;
 - (void)message:(NSString *)title detail:(NSString *)detail;
@@ -584,6 +585,13 @@ static NSString *TFAIChatKey(NSString *root,NSString *project,NSString *session)
  [self refreshThinkingOverride];if([self.runtime respondsToSelector:@selector(setNextConnection:)])[(id<TFAIRuntimeV2>)self.runtime setNextConnection:self.selectedConnection];if([self.runtime respondsToSelector:@selector(setInteractionMode:)])[(id<TFAIRuntimeV2>)self.runtime setInteractionMode:self.interactionMode];
  if(checkpoint&&[checkpoint[@"active"] boolValue])self.inFlight=YES;self.input.text=TFAIDraftRestore(session[@"draft"]);if([session[@"pendingAttachments"] isKindOfClass:NSArray.class])for(NSDictionary *entry in session[@"pendingAttachments"])if(![self.attachments containsObject:entry])[self.attachments addObject:entry];self.followBottom=session[@"followBottom"]?[session[@"followBottom"] boolValue]:YES;self.savedScroll=[session[@"scrollY"] doubleValue];self.restoringScroll=!self.followBottom;self.assistantIndex=NSNotFound;self.title=@"";self.status.text=session[@"notice"]?:@"";[self updateControls];[self updateManifest];[self rebuildDisplay];[self updateSend];if(checkpoint)dispatch_async(dispatch_get_main_queue(),^{TFAIResumeIfIdle(self,checkpoint,checkpointFresh);});else if(self.inFlight){self.inFlight=NO;if(self.session[@"id"])TFAIInterruptedSessions()[self.session[@"id"]]=@YES;[self finishInterruptedRun:@"上次回复未完成 · 已保留收到的内容，可继续提问"];}
 }
+- (void)removeDeletedSession:(NSDictionary *)record{
+ if(!self.isViewLoaded||![record[@"id"] isEqual:self.session[@"id"]]||![(record[@"storageProjectID"]?:@"general") isEqual:self.projectID])return;
+ if(self.running){self.status.text=@"此会话已在会话列表中被删除 · 当前任务结束后可继续查看";return;}
+ self.session[@"id"]=NSUUID.UUID.UUIDString;self.session[@"title"]=@"新会话";self.session[@"storageProjectID"]=self.projectID;[self.session removeObjectForKey:@"compactOff"];self.messages=[NSMutableArray new];self.processRecords=[NSMutableArray new];self.folds=[NSMutableDictionary new];self.analysisSummaries=[NSMutableDictionary new];self.summaryText=@"";
+ [TFAIOpenChats() removeObjectForKey:self.activeKey];[TFAIActiveChats() removeObjectForKey:[[TFAIActiveChats() allKeysForObject:self] firstObject]];[self loadSession:self.session];self.status.text=@"原会话已在会话列表中被删除，这里已切换为新会话";
+}
+
 - (void)remoteSessionChanged:(NSNotification *)note {
  if(self.running||self.loading||![note.userInfo[@"sessionID"] isEqual:self.session[@"id"]]||![note.userInfo[@"projectID"] isEqual:self.projectID])return;
  [self refreshRemoteSession];
@@ -591,7 +599,9 @@ static NSString *TFAIChatKey(NSString *root,NSString *project,NSString *session)
 - (void)refreshRemoteSession {
  if(self.running||self.loading||!self.session[@"id"])return;NSString *sid=self.session[@"id"],*project=self.projectID;__weak typeof(self) weak=self;
  dispatch_async(AIPersistenceQueue(),^{NSDictionary *latest=[TFAISessions loadSession:sid project:project];dispatch_async(dispatch_get_main_queue(),^{TFAIChat *chat=weak;
-  if(!chat||chat.running||chat.loading||![sid isEqual:chat.session[@"id"]]||![project isEqual:chat.projectID]||[latest[@"remoteRevision"] unsignedLongLongValue]<=[chat.session[@"remoteRevision"] unsignedLongLongValue])return;
+  if(!chat||chat.running||chat.loading||![sid isEqual:chat.session[@"id"]]||![project isEqual:chat.projectID])return;
+  if(!latest){chat.status.text=@"此会话已在会话列表中被删除 · 追问会另存为新会话";return;}
+  if([latest[@"remoteRevision"] unsignedLongLongValue]<=[chat.session[@"remoteRevision"] unsignedLongLongValue])return;
   for(NSString *key in @[@"messages",@"processRecords",@"runtimeCheckpoint",@"state",@"connectionID",@"modelID",@"reasoningEffort",@"remoteRevision"]){if(latest[key])chat.session[key]=latest[key];else[chat.session removeObjectForKey:key];}chat.pendingCheckpoint=[latest[@"runtimeCheckpoint"] isKindOfClass:NSDictionary.class]?latest[@"runtimeCheckpoint"]:nil;
   chat.messages=[TFAIMessageMetadata(latest[@"messages"]?:@[],nil) mutableCopy];chat.processRecords=[latest[@"processRecords"] mutableCopy]?:[NSMutableArray new];
   chat.reasoningEffort=latest[@"reasoningEffort"]?:@"auto";chat.selectedConnection=nil;
@@ -1060,3 +1070,4 @@ UIViewController *TFAIConfigureChat(UIViewController *controller,NSDictionary *s
 void TFAISetProjectContext(UIViewController *controller,id owner,void (^bridge)(NSString *,NSDictionary *,TFAIResult)){if([controller isKindOfClass:TFAIChat.class]){TFAIChat *chat=(TFAIChat *)controller;if(chat.running&&chat.projectOwner)return;chat.projectOwner=owner;TFAIRebindRuntime(chat.runtime,bridge);}}
 
 void TFAISetSessionOpener(UIViewController * _Nonnull controller,void(^ _Nonnull open)(NSDictionary * _Nonnull record)){if([controller isKindOfClass:TFAIChat.class])[(TFAIChat *)controller setSessionOpener:open];}
+void TFAIChatSessionRemoved(NSDictionary * _Nonnull record){for(TFAIChat *chat in TFAIOpenChats().objectEnumerator.allObjects)[chat removeDeletedSession:record];}
